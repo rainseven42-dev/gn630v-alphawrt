@@ -1,0 +1,134 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: AlphaWRT contribution candidate <candidate@example.invalid>
+Date: Fri, 1 Jan 2027 02:22:43 +0800
+Subject: [PATCH] nvmem: allow U-Boot environment at an offset within a
+ provider
+
+---
+ .../bindings/nvmem/layouts/u-boot,env.yaml    | 10 ++++++-
+ drivers/nvmem/layouts/u-boot-env.c            | 28 +++++++++++++------
+ 2 files changed, 29 insertions(+), 9 deletions(-)
+
+diff --git a/Documentation/devicetree/bindings/nvmem/layouts/u-boot,env.yaml b/Documentation/devicetree/bindings/nvmem/layouts/u-boot,env.yaml
+index 2cd090c..3345071 100644
+--- a/Documentation/devicetree/bindings/nvmem/layouts/u-boot,env.yaml
++++ b/Documentation/devicetree/bindings/nvmem/layouts/u-boot,env.yaml
+@@ -46,10 +46,18 @@ properties:
+     type: object
+     description: Command to use for automatic booting
+ 
++  env-offset:
++    description:
++      Byte offset of the environment within the NVMEM device. If omitted,
++      the environment starts at offset zero. This allows an existing read-only
++      partition containing both bootloader code and environment to keep its
++      original partition boundaries.
++    $ref: /schemas/types.yaml#/definitions/uint32
++
+   env-size:
+     description:
+       Size in bytes of the environment data used by U-Boot for CRC
+-      calculation. If omitted, the full NVMEM region size is used.
++      calculation. If omitted, the remaining NVMEM region after env-offset is used.
+     $ref: /schemas/types.yaml#/definitions/uint32
+ 
+   ethaddr:
+diff --git a/drivers/nvmem/layouts/u-boot-env.c b/drivers/nvmem/layouts/u-boot-env.c
+index f5a733c..8716076 100644
+--- a/drivers/nvmem/layouts/u-boot-env.c
++++ b/drivers/nvmem/layouts/u-boot-env.c
+@@ -50,7 +50,7 @@ static int u_boot_env_read_post_process_ethaddr(void *context, const char *id, i
+ }
+ 
+ static int u_boot_env_parse_cells(struct device *dev, struct nvmem_device *nvmem, uint8_t *buf,
+-				  size_t data_offset, size_t data_len)
++				  size_t env_offset, size_t data_offset, size_t data_len)
+ {
+ 	char *data = buf + data_offset;
+ 	char *var, *value, *eq;
+@@ -71,7 +71,7 @@ static int u_boot_env_parse_cells(struct device *dev, struct nvmem_device *nvmem
+ 		info.name = devm_kstrdup(dev, var, GFP_KERNEL);
+ 		if (!info.name)
+ 			return -ENOMEM;
+-		info.offset = data_offset + value - data;
++		info.offset = env_offset + data_offset + (value - data);
+ 		info.bytes = strlen(value);
+ 		info.np = of_get_child_by_name(dev->of_node, info.name);
+ 
+@@ -84,7 +84,7 @@ static int u_boot_env_parse_cells(struct device *dev, struct nvmem_device *nvmem
+ 			}
+ 			/* Handle quotation which increases length by 2 and offset by 1 if present. */
+ 			if (!strcmp(var, mac_vars[i]) && info.bytes == MAC_ADDR_STR_LEN + 2) {
+-				info.offset = data_offset + value - data + 1;
++				info.offset = env_offset + data_offset + (value - data) + 1;
+ 				info.raw_len = strlen(value);
+ 				info.bytes = ETH_ALEN;
+ 				info.read_post_process = u_boot_env_read_post_process_ethaddr;
+@@ -102,7 +102,7 @@ static int u_boot_env_parse_cells(struct device *dev, struct nvmem_device *nvmem
+ 		/* Handle quotation which increases length by 2 and offset by 1 if present. */
+ 		if (!strncmp(var, "eth", 3) && isdigit(var[3]) && !strncmp(var + 4, "addr", 4) &&
+ 		    strlen(var) == 8 && info.bytes == MAC_ADDR_STR_LEN + 2) {
+-			info.offset = data_offset + value - data + 1;
++			info.offset = env_offset + data_offset + (value - data) + 1;
+ 			info.raw_len = strlen(value);
+ 			info.bytes = ETH_ALEN;
+ 			info.read_post_process = u_boot_env_read_post_process_ethaddr;
+@@ -118,7 +118,7 @@ static int u_boot_env_parse_cells(struct device *dev, struct nvmem_device *nvmem
+ 		/* Handle quotation which increases length by 2 and offset by 1 if present. */
+ 		if (!strncmp(var, "RADIOADDR", 9) && isdigit(var[9]) &&
+ 		    strlen(var) == 10 && info.bytes == MAC_ADDR_STR_LEN + 2) {
+-			info.offset = data_offset + value - data + 1;
++			info.offset = env_offset + data_offset + (value - data) + 1;
+ 			info.raw_len = strlen(value);
+ 			info.bytes = ETH_ALEN;
+ 			info.read_post_process = u_boot_env_read_post_process_ethaddr;
+@@ -141,15 +141,27 @@ int u_boot_env_parse(struct device *dev, struct nvmem_device *nvmem,
+ 	size_t data_offset;
+ 	size_t data_len;
+ 	size_t dev_size;
++	size_t provider_size;
+ 	uint32_t crc32;
+ 	uint32_t calc;
+ 	uint8_t *buf;
+ 	u32 env_size;
++	u32 env_offset = 0;
+ 	int bytes;
+ 	int err;
+ 
++	/* The environment may occupy a window inside an existing NVMEM device. */
++	provider_size = nvmem_dev_size(nvmem);
++	if (device_property_present(dev, "env-offset") &&
++	    device_property_read_u32(dev, "env-offset", &env_offset))
++		return -EINVAL;
++	if (env_offset >= provider_size)
++		return -EINVAL;
++
+ 	dev_size = device_property_read_u32(dev, "env-size", &env_size) ?
+-		nvmem_dev_size(nvmem) : (size_t)env_size;
++		provider_size - env_offset : (size_t)env_size;
++	if (!dev_size || dev_size > provider_size - env_offset)
++		return -EINVAL;
+ 
+ 	buf = kzalloc(dev_size, GFP_KERNEL);
+ 	if (!buf) {
+@@ -157,7 +169,7 @@ int u_boot_env_parse(struct device *dev, struct nvmem_device *nvmem,
+ 		goto err_out;
+ 	}
+ 
+-	bytes = nvmem_device_read(nvmem, 0, dev_size, buf);
++	bytes = nvmem_device_read(nvmem, env_offset, dev_size, buf);
+ 	if (bytes < 0) {
+ 		err = bytes;
+ 		goto err_kfree;
+@@ -203,7 +215,7 @@ int u_boot_env_parse(struct device *dev, struct nvmem_device *nvmem,
+ 	}
+ 
+ 	buf[dev_size - 1] = '\0';
+-	err = u_boot_env_parse_cells(dev, nvmem, buf, data_offset, data_len);
++	err = u_boot_env_parse_cells(dev, nvmem, buf, env_offset, data_offset, data_len);
+ 
+ err_kfree:
+ 	kfree(buf);
+-- 
+2.56.1
+

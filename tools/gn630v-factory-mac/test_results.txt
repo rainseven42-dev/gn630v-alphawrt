@@ -1,0 +1,10 @@
+PASS moved ethaddr lookup and absolute cell offset
+PASS read-only CRC AWK: U-Boot env CRC32: VALID
+PASS moved ethaddr lookup and absolute cell offset
+PASS read-only CRC AWK: U-Boot env CRC32: VALID
+PASS read-only CRC AWK: U-Boot env CRC32: MISMATCH
+PASS rejected bounds
+PASS rejected bounds
+PASS rejected bounds
+PASS rejected crc
+All synthetic model tests passed; kernel build and hardware testing remain outstanding.

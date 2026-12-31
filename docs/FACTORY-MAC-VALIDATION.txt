@@ -1,0 +1,11 @@
+2027-01-01 — local pre-build validation
+
+PASS: full OpenWrt rebase and all AlphaWRT patches, including 0028.
+PASS: pinned kernel checkout, base-kernel series and all kernel-patches, including 0038.
+PASS: git diff HEAD^ HEAD --check on both patched trees.
+PASS: synthetic parser/CRC checks.
+PASS: build launcher shell syntax and ZIP integrity.
+BLOCKED: make prereq (missing ncurses, rsync, GNU awk). No sudo/Docker available in this workspace.
+BLOCKED: Docker Cloud Sandbox APT dependency install returned HTTP 403; no full firmware build or remote Actions job completed.
+NOT RUN: full firmware compilation, DT schema validation, hardware boot and flash.
+No PR #40 eth0+1 change is included.

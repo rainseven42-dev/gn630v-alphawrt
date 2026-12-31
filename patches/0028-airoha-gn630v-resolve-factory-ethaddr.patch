@@ -1,0 +1,36 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: AlphaWRT contribution candidate <candidate@example.invalid>
+Date: Fri, 1 Jan 2027 02:22:43 +0800
+Subject: [PATCH] airoha: gn630v: resolve factory ethaddr dynamically
+
+---
+ target/linux/airoha/dts/en7523-skyworth_gn630v.dts | 12 +++++-------
+ 1 file changed, 5 insertions(+), 7 deletions(-)
+
+diff --git a/target/linux/airoha/dts/en7523-skyworth_gn630v.dts b/target/linux/airoha/dts/en7523-skyworth_gn630v.dts
+index 1fcdf44..17ce2d6 100644
+--- a/target/linux/airoha/dts/en7523-skyworth_gn630v.dts
++++ b/target/linux/airoha/dts/en7523-skyworth_gn630v.dts
+@@ -161,14 +161,12 @@
+ 				/* U-Boot env at 0x7c000 (16 KiB, CRC32 + key=value). Never
+ 				 * write it: it shares an erase block with U-Boot code. */
+ 				nvmem-layout {
+-					compatible = "fixed-layout";
+-					#address-cells = <1>;
+-					#size-cells = <1>;
++					compatible = "u-boot,env";
++					env-offset = <0x7c000>;
++					env-size = <0x4000>;
+ 
+-					/* value of "ethaddr=" in the env, "xx:xx:xx:xx:xx:xx" */
+-					macaddr_uboot: macaddr@7c34e {
+-						compatible = "mac-base";
+-						reg = <0x7c34e 0x11>;
++					/* Resolve the variable by name, not a unit-specific offset. */
++					macaddr_uboot: ethaddr {
+ 						#nvmem-cell-cells = <1>;
+ 					};
+ 				};
+-- 
+2.56.1
+
